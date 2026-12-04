@@ -1,153 +1,112 @@
+/**
+ * Cumulative distribution of the star radii.
+ *
+ * The surface brightness is the sum of an exponential disk (Freeman) and a
+ * de Vaucouleurs bulge, the red curve of figure 5.2 in the article
+ * "Rendering spiral galaxies" (https://beltoforion.de/en/spiral_galaxy_renderer).
+ * With the dimensionless radius x = R / R_D and the central disk brightness
+ * I_0 as unit:
+ *
+ *     disk  = exp(-x)
+ *     bulge = 0.5 * exp(-7.669 * ((x / 0.5)^0.25 - 1))
+ *     I(R)  = disk + bulge
+ *
+ * The bulge has its half-light radius at R_e = 0.5 R_D, where its surface
+ * brightness is I_e = 0.5 I_0.
+ *
+ * A star radius is drawn according to the light of the whole ring at that
+ * radius. The distribution therefore integrates R * I(R) from the centre and
+ * is normalised with the integral up to the outer radius. The constant
+ * factor 2 pi cancels.
+ */
 export class CumulativeDistributionFunction
 {
-    public constructor() {
-    }
+    // Number of integration intervals between the centre and the outer radius
+    private static readonly NUM_STEPS : number = 1000;
 
-    public probFromVal(fVal : number) : number
+    private radii : number[] = [0];
+    private probabilities : number[] = [0];
+
+    /**
+     * @param diskScaleLength Scale length R_D of the exponential disk.
+     * @param maxRadius       Outer radius of the distribution.
+     */
+    public constructor(diskScaleLength : number, maxRadius : number)
     {
-        if (fVal < this.min || fVal > this.max)
-		    throw new Error("out of range");
+        if (!(diskScaleLength > 0) || !(maxRadius > 0))
+            throw new RangeError("CumulativeDistributionFunction: scale length and radius must be positive");
 
-    	let h : number = 2 * ((this.max - this.min) / this.steps);
-	    let i : number = ((fVal - this.min) / h);
-	    let remainder : number = fVal - i * h;
+        // Light of the ring at radius r, up to the constant factor 2 pi * R_D
+        const ringLight = (r : number) : number => {
+            const x = r / diskScaleLength;
+            return x * CumulativeDistributionFunction.surfaceBrightness(x);
+        };
 
-	    return (this.y1[i] + this.m1[i] * remainder);
-    }
-
-    public valFromProb(fVal : number) : number
-    {
-        if (fVal < 0 || fVal>1)
-		    throw new Error("out of range");
-
-	    let h : number  = 1.0 / (this.y2.length - 1);
-	    let i : number = Math.floor(fVal / h);
-	    let remainder = fVal - i * h;
-
-    	return (this.y2[i] + this.m2[i] * remainder);
-    }
-
-    public setupRealistic(
-        i0 : number, 
-        k : number, 
-        a : number, 
-        rad_bulge : number, 
-        min : number, 
-        max : number, 
-        nsteps : number) : void
-    {
-        this.min = min;
-        this.max = max;
-        this.steps = nsteps;
-    
-        this.i0 = i0;
-        this.k = k;
-        this.a = a;
-        this.r_bulge = rad_bulge;
-    
-        this.buildCdf(nsteps);
-    }
-
-	private min : number = 0;
-	private max : number = 0;
-	private width : number = 0;
-	private steps : number = 0;
-
-	private i0: number = 0;
-	private k: number = 0;
-	private a: number = 0;
-	private r_bulge: number = 0;
-
-	private m1 : number[] = [];
-	private y1 : number[] = [];
-	private x1 : number[] = [];
-
-	private m2 : number[] = [];
-	private y2 : number[] = [];
-	private x2 : number[] = [];
-
-    private buildCdf(nsteps : number) : void
-    {
-        let h : number = (this.max - this.min) / this.steps;
-        let x : number = 0;
-        let y : number = 0;
-    
-        this.x1 = [];
-        this.y1 = [];
-        this.x2 = [];
-        this.y2 = [];
-        this.m1 = [];
-        this.m2 = [];
-    
-        // Simpson rule for integration of the distribution function
-        this.y1.push(0.0);
-        this.x1.push(0.0);
-        for (let i = 0; i < this.steps; i += 2) {
-            x = h * (i + 2);
-            y += h / 3 * (this.intensity(this.min + i * h) + 4 * this.intensity(this.min + (i + 1) * h) + this.intensity(this.min + (i + 2) * h));
-    
-            this.m1.push((y - this.y1[this.y1.length-1]) / (2 * h));
-            this.x1.push(x);
-            this.y1.push(y);
-    
-            //    printf("%2.2f, %2.2f, %2.2f\n", m_fMin + (i+2) * h, v, h);
-        }
-        this.m1.push(0.0);
-    
-        // all arrays must have the same length
-        if (this.m1.length != this.x1.length || this.m1.length != this.y1.length)
-            throw new Error("CumulativeDistributionFunction::BuildCDF: array size mismatch (1)!");
-    
-        // normieren
-        for (let i = 0; i < this.y1.length; ++i)
+        const n : number = CumulativeDistributionFunction.NUM_STEPS;
+        let lightPrev : number = 0;   // ringLight(0) == 0
+        let total : number = 0;
+        for (let i = 1; i <= n; i++)
         {
-            this.y1[i] /= this.y1[this.y1.length-1];
-            this.m1[i] /= this.y1[this.y1.length-1];
+            // Quadratic spacing resolves the steep bulge profile at small radii
+            const r : number = maxRadius * (i / n) ** 2;
+            const rPrev : number = this.radii[i - 1];
+            const light : number = ringLight(r);
+
+            // Simpson's rule on [rPrev, r]
+            total += (r - rPrev) * (lightPrev + 4 * ringLight((rPrev + r) / 2) + light) / 6;
+            this.radii.push(r);
+            this.probabilities.push(total);
+            lightPrev = light;
         }
-    
-        this.x2.push(0.0);
-        this.y2.push(0.0);
-    
-        let p : number = 0;
-        h = 1.0 / nsteps;
-        for (let i = 1, k = 0; i < nsteps; ++i)
+
+        for (let i = 1; i <= n; i++)
+            this.probabilities[i] /= total;
+    }
+
+    /**
+     * Surface brightness in units of the central disk brightness at x = R / R_D.
+     */
+    public static surfaceBrightness(x : number) : number
+    {
+        const disk : number = Math.exp(-x);
+        const bulge : number = 0.5 * Math.exp(-7.669 * (Math.pow(x / 0.5, 0.25) - 1));
+        return disk + bulge;
+    }
+
+    /**
+     * Radius below which the fraction p of the light is found (0 <= p <= 1).
+     */
+    public valFromProb(p : number) : number
+    {
+        return CumulativeDistributionFunction.interpolate(p, this.probabilities, this.radii);
+    }
+
+    /**
+     * Fraction of the light within radius r (0 <= r <= maximum radius).
+     */
+    public probFromVal(r : number) : number
+    {
+        return CumulativeDistributionFunction.interpolate(r, this.radii, this.probabilities);
+    }
+
+    // Linear interpolation in the strictly increasing table "from"
+    private static interpolate(value : number, from : number[], to : number[]) : number
+    {
+        let lo : number = 0;
+        let hi : number = from.length - 1;
+        if (!(value >= from[lo] && value <= from[hi]))
+            throw new RangeError("CumulativeDistributionFunction: value out of range");
+
+        while (hi - lo > 1)
         {
-            p = i * h;
-    
-            for (; this.y1[k + 1] <= p; ++k)
-            {
-            }
-    
-    
-            y = this.x1[k] + (p - this.y1[k]) / this.m1[k];
-    
-            //    printf("%2.4f, %2.4f, k=%d, %2.4f, %2.4f\n", p, y, k, m_vY1[k], m_vM1[k]);
-    
-            this.m2.push((y - this.y2[this.y2.length-1]) / h);
-            this.x2.push(p);
-            this.y2.push(y);
+            const mid : number = Math.floor((lo + hi) / 2);
+            if (from[mid] <= value)
+                lo = mid;
+            else
+                hi = mid;
         }
-        this.m2.push(0.0);
-    
-        // all arrays must have the same length
-        if (this.m2.length != this.x2.length || this.m2.length != this.y2.length)
-            throw new Error("CumulativeDistributionFunction::BuildCDF: array size mismatch (1)!");
-    }
 
-    private intensityBulge(r : number, i0 : number, k : number) : number
-    {
-        return i0 * Math.exp(-k * Math.pow(r, 0.25));
-    }
-    
-    private intensityDisc(r : number, i0 : number, a : number) : number
-    {
-        return i0 * Math.exp(-r / a);
-    }
-
-    private intensity(x : number) : number
-    {
-        return (x < this.r_bulge) 
-            ? this.intensityBulge(x, this.i0, this.k) 
-            : this.intensityDisc(x - this.r_bulge, this.intensityBulge(this.r_bulge, this.i0, this.k), this.a);
+        const t : number = (value - from[lo]) / (from[hi] - from[lo]);
+        return to[lo] + t * (to[hi] - to[lo]);
     }
 };

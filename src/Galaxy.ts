@@ -71,15 +71,11 @@ export class Galaxy {
         // 1.) Initialize the stars
         //
     
-        let cdf : CumulativeDistributionFunction = new CumulativeDistributionFunction();
-        cdf.setupRealistic(
-            1.0,				    // maximum intensity
-            0.02,				    // k (bulge)
-            this._radGalaxy / 3.0,	// disc scale length
-            this._radCore,			// bulge radius
-            0,					    // start  of the intnesity curve
-            this._radFarField,		// end of the intensity curve
-            1000);				    // number of supporting points
+        // Radial star distribution: sum of disk and bulge brightness
+        // over the whole radius range (see CumulativeDistributionFunction)
+        let cdf : CumulativeDistributionFunction = new CumulativeDistributionFunction(
+            this._radGalaxy / 3.0,	// disc scale length R_D
+            this._radFarField);		// end of the intensity curve
 
         for (let i = 1; i < this._numStars; ++i)
         {
