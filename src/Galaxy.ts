@@ -127,10 +127,7 @@ export class Galaxy {
             dustParticle.theta0 = 360.0 * Helper.rnum();
             dustParticle.velTheta = this.getOrbitalVelocity((dustParticle.a + dustParticle.b) / 2.0);
             dustParticle.type = 1;
-    
-            // I want the outer parts to appear blue, the inner parts yellow. I'm imposing
-            // the following temperature distribution (no science here it just looks right)
-            dustParticle.temp = this._baseTemp + rad / 4.5;
+            dustParticle.temp = this.dustTemperature(dustParticle);
             dustParticle.mag = 0.02 + 0.15 * Helper.rnum();
             this._stars.push(dustParticle);
         }
@@ -160,12 +157,9 @@ export class Galaxy {
                 dustParticle.tiltAngle = this.getAngularOffset(rad);
                 dustParticle.theta0 = theta + 10 - 20 * Helper.rnum();
                 dustParticle.velTheta = this.getOrbitalVelocity((dustParticle.a + dustParticle.b) / 2.0);
-    
-                // I want the outer parts to appear blue, the inner parts yellow. I'm imposing
-                // the following temperature distribution (no science here it just looks right)
-                dustParticle.temp = this._baseTemp + rad / 4.5 - 1000;;
-                dustParticle.mag = mag + 0.025 * Helper.rnum();
                 dustParticle.type = 2;
+                dustParticle.temp = this.dustTemperature(dustParticle);
+                dustParticle.mag = mag + 0.025 * Helper.rnum();
                 this._stars.push(dustParticle);
             }
         }
@@ -357,6 +351,21 @@ export class Galaxy {
 
     public set baseTemp(baseTemp:number) {
 	    this._baseTemp = baseTemp
+
+        // Only the dust colors depend on the base temperature. Update them in
+        // place so that the galaxy keeps its shape while the slider moves.
+        for (let star of this._stars) {
+            if (star.type == 1 || star.type == 2)
+                star.temp = this.dustTemperature(star);
+        }
+    }
+
+    // I want the outer parts to appear blue, the inner parts yellow. I'm imposing
+    // the following temperature distribution (no science here it just looks right).
+    // Dust filaments (type 2) are a bit cooler than the regular dust (type 1).
+    private dustTemperature(dustParticle : Star) : number {
+        let temp : number = this._baseTemp + dustParticle.a / 4.5;
+        return (dustParticle.type == 2) ? temp - 1000 : temp;
     }
 
     public get hasDarkMatter() : boolean {

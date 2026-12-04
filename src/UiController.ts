@@ -60,8 +60,7 @@ export class UiController {
              this.exInner,
              this.exOuter,
              this.pertN,
-             this.pertAmp,
-             this.baseTemp);
+             this.pertAmp);
     }
 
     private leaveEditMode() : void {

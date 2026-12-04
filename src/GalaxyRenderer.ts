@@ -23,7 +23,8 @@ export enum RenderUpdateHint {
     DENSITY_WAVES = 1 << 1,
     AXIS = 1 << 2,
     STARS = 1 << 3,
-    CREATE_VELOCITY_CURVE = 1 << 4
+    CREATE_VELOCITY_CURVE = 1 << 4,
+    STAR_COLORS = 1 << 5
 }
 
 
@@ -187,6 +188,17 @@ export class GalaxyRenderer {
         this.setFlag(DisplayItem.VELOCITY, value) 
     }
 
+    public get baseTemp() : number {
+        return this.galaxy.baseTemp;
+    }
+
+    // Changing the base temperature only recolors the dust. The galaxy is not
+    // regenerated, so the stars stay where they are.
+    public set baseTemp(baseTemp : number) {
+        this.galaxy.baseTemp = baseTemp;
+        this.renderUpdateHint |= RenderUpdateHint.STAR_COLORS;
+    }
+
     public get hasDarkMatter() : boolean {
         return this.galaxy.hasDarkMatter;
     }
@@ -209,8 +221,7 @@ export class GalaxyRenderer {
         innerEx : number, 
         outterEx : number,
         pertN : number,
-        pertAmp : number,
-        baseTemp :number) : void {
+        pertAmp : number) : void {
         this.galaxy.coreRad = coreRad
         this.galaxy.rad = rad
         this.galaxy.exInner = innerEx
@@ -218,7 +229,6 @@ export class GalaxyRenderer {
         this.galaxy.angleOffset = angularOffset
         this.galaxy.pertN = pertN
         this.galaxy.pertAmp = pertAmp
-        this.galaxy.baseTemp = baseTemp
         this.renderUpdateHint |= RenderUpdateHint.DENSITY_WAVES;
     }
 
@@ -439,16 +449,18 @@ export class GalaxyRenderer {
         vertIdx.push(4294967295); 
     }
     
-    private updateStars() : void {
+    private updateStars(recomputeStars : boolean) : void {
         if (this.vertStars==null)
             throw new Error("GalaxyRenderer.updateStars(): this.vertStars is null!")
 
-        console.log("updating stars.");
+        console.log(recomputeStars ? "updating stars." : "updating star colors.");
 
         let vert : VertexStar[] = [];
         let idx : number[] = [];
 
-        this.galaxy.reset(null, true)
+        if (recomputeStars)
+            this.galaxy.reset(null, true)
+
         let stars : Star[] = this.galaxy.stars;
     
         let a : number = 1;
@@ -462,7 +474,7 @@ export class GalaxyRenderer {
         }
 
         this.vertStars.createBuffer(vert, idx, this.gl.POINTS);
-        this.renderUpdateHint &= ~RenderUpdateHint.STARS;
+        this.renderUpdateHint &= ~(RenderUpdateHint.STARS | RenderUpdateHint.STAR_COLORS);
     }
 
     private updateVelocityCurve() : void {
@@ -498,7 +510,9 @@ export class GalaxyRenderer {
             this.updateDensityWaves();
 
         if ((this.renderUpdateHint & RenderUpdateHint.STARS) != 0)
-            this.updateStars();
+            this.updateStars(true);
+        else if ((this.renderUpdateHint & RenderUpdateHint.STAR_COLORS) != 0)
+            this.updateStars(false);
 
         if ((this.renderUpdateHint & RenderUpdateHint.CREATE_VELOCITY_CURVE) != 0)
             this.updateVelocityCurve();
